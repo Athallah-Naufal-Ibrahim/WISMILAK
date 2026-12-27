@@ -1,0 +1,234 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net — default deny all paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Helpers ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'anaufalbaim@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidServer(server) {
+      return server in ['SS3-001', 'SS3-002', 'SS3-003', 'SS3-004', 'SS3-005'];
+    }
+
+    function isValidMerit(value) {
+      return value is int && value >= 0 && value <= 1000000000;
+    }
+
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'role', 'createdAt']) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        data.role == 'admin' &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRosterEntry(data) {
+      return data.keys().hasAll([
+          'inGameName',
+          'playerId',
+          'server',
+          'country',
+          'meritSS1',
+          'meritSS2',
+          'meritSS3',
+          'status',
+          'submittedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'inGameName',
+          'playerId',
+          'server',
+          'country',
+          'meritSS1',
+          'meritSS2',
+          'meritSS3',
+          'status',
+          'submittedByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.inGameName is string && data.inGameName.size() >= 2 && data.inGameName.size() <= 40 &&
+        data.playerId is string && data.playerId.size() >= 3 && data.playerId.size() <= 24 && data.playerId.matches('^[0-9]+$') &&
+        isValidServer(data.server) &&
+        data.country is string && data.country.size() >= 2 && data.country.size() <= 60 &&
+        isValidMerit(data.meritSS1) &&
+        isValidMerit(data.meritSS2) &&
+        isValidMerit(data.meritSS3) &&
+        data.status == 'approved' &&
+        data.submittedByUid is string && isValidId(data.submittedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRegistration(data) {
+      return data.keys().hasAll([
+          'inGameName',
+          'playerId',
+          'server',
+          'country',
+          'contactMethod',
+          'contact',
+          'meritSS1',
+          'meritSS2',
+          'meritSS3',
+          'notes',
+          'status',
+          'ownerId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'inGameName',
+          'playerId',
+          'server',
+          'country',
+          'contactMethod',
+          'contact',
+          'meritSS1',
+          'meritSS2',
+          'meritSS3',
+          'notes',
+          'status',
+          'ownerId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.inGameName is string && data.inGameName.size() >= 2 && data.inGameName.size() <= 40 &&
+        data.playerId is string && data.playerId.size() >= 3 && data.playerId.size() <= 24 && data.playerId.matches('^[0-9]+$') &&
+        isValidServer(data.server) &&
+        data.country is string && data.country.size() >= 2 && data.country.size() <= 60 &&
+        data.contactMethod in ['Discord', 'WhatsApp'] &&
+        data.contact is string && data.contact.size() >= 3 && data.contact.size() <= 100 &&
+        isValidMerit(data.meritSS1) &&
+        isValidMerit(data.meritSS2) &&
+        isValidMerit(data.meritSS3) &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---- Admins Collection ----
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == adminId));
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(adminId) &&
+        isValidAdmin(incoming()) &&
+        incoming().createdAt == request.time &&
+        isAdmin();
+      allow update: if false;
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // ---- Public Approved Roster (NO PII) ----
+    match /roster/{memberId} {
+      allow get: if isValidId(memberId) && (existing().status == 'approved' || isAdmin());
+      allow list: if existing().status == 'approved' || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(memberId) &&
+        isValidRosterEntry(incoming()) &&
+        incoming().status == 'approved' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() &&
+        isValidId(memberId) &&
+        isValidRosterEntry(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().submittedByUid == existing().submittedByUid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'inGameName',
+          'playerId',
+          'server',
+          'country',
+          'meritSS1',
+          'meritSS2',
+          'meritSS3',
+          'status',
+          'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isValidId(memberId) && isAdmin();
+    }
+
+    // ---- Private Registrations (Contains Discord/WhatsApp PII) ----
+    match /registrations/{regId} {
+      allow get: if isValidId(regId) && (
+        isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
+      allow create: if isVerifiedUser() &&
+        isValidId(regId) &&
+        isValidRegistration(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(regId) &&
+        isValidRegistration(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            (incoming().status != 'approved' || existsAfter(/databases/$(database)/documents/roster/$(regId)))) ||
+          (existing().ownerId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'pending' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'inGameName',
+              'playerId',
+              'server',
+              'country',
+              'contactMethod',
+              'contact',
+              'meritSS1',
+              'meritSS2',
+              'meritSS3',
+              'notes',
+              'updatedAt'
+            ]))
+        );
+      allow delete: if isValidId(regId) && (
+        isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid && existing().status == 'pending')
+      );
+    }
+  }
+}

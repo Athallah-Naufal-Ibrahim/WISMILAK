@@ -1,0 +1,6 @@
+{
+  "name": "Wismilak — S3 005",
+  "description": "Alliance hub for Wismilak (S3 005) — Season 4 schedule, Han-Wei Clash phases, news, roster, and registration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
