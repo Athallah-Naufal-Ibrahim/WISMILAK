@@ -1,8 +1,6 @@
 import { ScreenshotSubmissionInput } from '../types';
 import { BLUEPRINT_LIMITS, estimateDataUrlBytes } from './allianceLogic';
 
-const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-
 export interface CompressedScreenshot extends ScreenshotSubmissionInput {
   approxBytes: number;
 }
@@ -62,9 +60,13 @@ function renderJpeg(
  * Validates and compresses an uploaded game account screenshot into a sharp JPEG
  * data URL that fits safely under the Firestore document size and security-rule cap.
  */
+const ALLOWED_EXT_PATTERN = /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i;
+
 export async function compressAccountScreenshot(file: File): Promise<CompressedScreenshot> {
-  if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-    throw new Error('Please upload a JPG, PNG, or WebP screenshot.');
+  const isImageMime = file.type.startsWith('image/');
+  const isMissingMimeWithImageExt = file.type === '' && ALLOWED_EXT_PATTERN.test(file.name);
+  if (!isImageMime && !isMissingMimeWithImageExt) {
+    throw new Error('Please upload an image screenshot (JPG, PNG, or WebP).');
   }
   if (file.size > BLUEPRINT_LIMITS.screenshotRawFileMaxBytes) {
     throw new Error('Image is too large (max 15 MB). Please crop or pick a smaller screenshot.');

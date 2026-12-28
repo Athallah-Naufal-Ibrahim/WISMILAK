@@ -102,10 +102,6 @@ export function RegistrationView({
     void handleFile(event.dataTransfer.files?.[0]);
   };
 
-  const openPicker = () => {
-    fileInputRef.current?.click();
-  };
-
   const clearPreview = () => {
     setPreview(null);
     setFileError(null);
@@ -233,15 +229,6 @@ export function RegistrationView({
           <span className="font-mono text-xs text-[#a89f92]">JPG · PNG · WebP</span>
         </div>
 
-        <input
-          ref={fileInputRef}
-          id="accountScreenshot"
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onChange={handleFileChange}
-          className="sr-only"
-        />
-
         {processing ? (
           <div className="mt-2.5 flex min-h-[210px] flex-col items-center justify-center rounded-lg border border-dashed border-[#e8be5a]/60 bg-[#13110e] px-6 py-10 text-center">
             <Loader2 aria-hidden="true" className="h-7 w-7 animate-spin text-[#e8be5a]" />
@@ -280,14 +267,19 @@ export function RegistrationView({
               </div>
 
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={openPicker}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[rgba(245,240,230,0.2)] px-3 py-1.5 text-xs font-semibold text-[#f5f0e6] transition-colors hover:border-[#e8be5a] hover:text-[#e8be5a]"
-                >
+                <label className="relative inline-flex cursor-pointer items-center gap-1.5 overflow-hidden rounded-md border border-[rgba(245,240,230,0.2)] px-3 py-1.5 text-xs font-semibold text-[#f5f0e6] transition-colors hover:border-[#e8be5a] hover:text-[#e8be5a]">
                   <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
-                  Replace
-                </button>
+                  <span>Replace</span>
+                  <input
+                    ref={fileInputRef}
+                    id="accountScreenshot"
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFileChange}
+                    aria-label="Replace account screenshot"
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </label>
                 <button
                   type="button"
                   onClick={clearPreview}
@@ -304,30 +296,39 @@ export function RegistrationView({
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            className={`mt-2.5 flex min-h-[210px] flex-col items-center justify-center rounded-lg border border-dashed px-6 py-9 text-center transition-colors ${
+            className={`relative mt-2.5 flex min-h-[210px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-lg border border-dashed px-6 py-9 text-center transition-colors ${
               isDragging
                 ? 'border-[#e8be5a] bg-[rgba(232,190,90,0.08)]'
                 : 'border-[rgba(232,190,90,0.34)] bg-[#13110e] hover:border-[#e8be5a]/70'
             }`}
           >
-            <div className="flex h-11 w-11 items-center justify-center rounded-full border border-[rgba(232,190,90,0.4)] bg-[rgba(232,190,90,0.08)] text-[#e8be5a]">
+            {/* Native transparent file input overlay so Android browsers & WebViews always handle the tap directly */}
+            <input
+              ref={fileInputRef}
+              id="accountScreenshot"
+              type="file"
+              accept="image/*"
+              onChange={handleFileChange}
+              aria-label="Choose account screenshot"
+              className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+            />
+            <div className="pointer-events-none flex h-11 w-11 items-center justify-center rounded-full border border-[rgba(232,190,90,0.4)] bg-[rgba(232,190,90,0.08)] text-[#e8be5a]">
               <ImagePlus aria-hidden="true" className="h-5 w-5" />
             </div>
-            <p className="mt-3 text-base font-bold text-[#f5f0e6]">
-              Drop your account screenshot here
+            <p className="pointer-events-none mt-3 text-base font-bold text-[#f5f0e6]">
+              Tap or drop your account screenshot here
             </p>
-            <p className="mt-1 max-w-md text-sm text-[#a89f92]">
+            <p className="pointer-events-none mt-1 max-w-md text-sm text-[#a89f92]">
               No forms to fill out. Just pick a screenshot showing your profile details and Season 3
               Merit.
             </p>
-            <button
-              type="button"
-              onClick={openPicker}
-              className="mt-5 inline-flex cursor-pointer items-center gap-2 rounded-md border border-[rgba(232,190,90,0.65)] bg-[rgba(232,190,90,0.12)] px-5 py-2.5 text-sm font-semibold text-[#e8be5a] transition-colors hover:bg-[rgba(232,190,90,0.2)]"
+            <span
+              aria-hidden="true"
+              className="pointer-events-none mt-5 inline-flex items-center gap-2 rounded-md border border-[rgba(232,190,90,0.65)] bg-[rgba(232,190,90,0.12)] px-5 py-2.5 text-sm font-semibold text-[#e8be5a]"
             >
-              <Upload aria-hidden="true" className="h-4 w-4" />
+              <Upload className="h-4 w-4" />
               Choose Screenshot
-            </button>
+            </span>
           </div>
         )}
 
