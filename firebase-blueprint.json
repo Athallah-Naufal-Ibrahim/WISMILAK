@@ -27,7 +27,7 @@
     },
     "RosterEntry": {
       "title": "RosterEntry",
-      "description": "Publicly readable approved alliance member record for Wismilak (S3 005). Strictly excludes contact PII (Discord/WhatsApp) and officer notes.",
+      "description": "Publicly readable approved alliance member record for Wismilak (S3 005). Verified by an officer from the applicant's screenshot. Strictly excludes screenshots and contact PII.",
       "type": "object",
       "properties": {
         "inGameName": {
@@ -105,60 +105,22 @@
     },
     "Registration": {
       "title": "Registration",
-      "description": "Private Season 4 registration submission containing contact PII (Discord/WhatsApp) and notes. Readable only by its owner and verified alliance admins.",
+      "description": "Private Season 4 screenshot-only registration submission to prevent fake self-reported data. Readable only by its owner and verified alliance admins.",
       "type": "object",
       "properties": {
-        "inGameName": {
+        "screenshotDataUrl": {
           "type": "string",
-          "minLength": 2,
-          "maxLength": 40,
-          "description": "Applicant in-game name."
+          "minLength": 100,
+          "maxLength": 450000,
+          "description": "Compressed JPEG base64 data URL of the applicant's in-game account screenshot."
         },
-        "playerId": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 24,
-          "pattern": "^[0-9]+$",
-          "description": "Numeric in-game Player ID."
-        },
-        "server": {
-          "type": "string",
-          "enum": ["SS3-001", "SS3-002", "SS3-003", "SS3-004", "SS3-005"],
-          "description": "Applicant SS3 server code."
-        },
-        "country": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 60,
-          "description": "Applicant country or region."
-        },
-        "contactMethod": {
-          "type": "string",
-          "enum": ["Discord", "WhatsApp"],
-          "description": "Preferred officer contact channel."
-        },
-        "contact": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 100,
-          "description": "Discord handle or WhatsApp number (PII)."
-        },
-        "meritSS1": {
+        "screenshotWidth": {
           "type": "integer",
-          "description": "Season 1 merit (non-negative integer)."
+          "description": "Pixel width of the compressed screenshot (1–4096)."
         },
-        "meritSS2": {
+        "screenshotHeight": {
           "type": "integer",
-          "description": "Season 2 merit (non-negative integer)."
-        },
-        "meritSS3": {
-          "type": "integer",
-          "description": "Season 3 merit (non-negative integer)."
-        },
-        "notes": {
-          "type": "string",
-          "maxLength": 500,
-          "description": "Optional applicant notes for officers."
+          "description": "Pixel height of the compressed screenshot (1–4096)."
         },
         "status": {
           "type": "string",
@@ -184,16 +146,9 @@
         }
       },
       "required": [
-        "inGameName",
-        "playerId",
-        "server",
-        "country",
-        "contactMethod",
-        "contact",
-        "meritSS1",
-        "meritSS2",
-        "meritSS3",
-        "notes",
+        "screenshotDataUrl",
+        "screenshotWidth",
+        "screenshotHeight",
         "status",
         "ownerId",
         "createdAt",
@@ -208,11 +163,11 @@
     },
     "/roster/{memberId}": {
       "schema": { "$ref": "#/entities/RosterEntry" },
-      "description": "Publicly visible approved Season 4 roster entries (zero contact PII)."
+      "description": "Publicly visible approved Season 4 roster entries (verified by officers, zero screenshots or contact PII)."
     },
     "/registrations/{regId}": {
       "schema": { "$ref": "#/entities/Registration" },
-      "description": "Private registration submissions with Discord/WhatsApp contact details."
+      "description": "Private screenshot-only registration submissions readable only by owner and officers."
     }
   }
 }

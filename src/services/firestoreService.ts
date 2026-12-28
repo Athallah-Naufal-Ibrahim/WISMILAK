@@ -16,7 +16,8 @@ import {
   ContactMethod,
   PublicRosterEntry,
   RegistrationEntry,
-  RegistrationFormInput,
+  RosterApprovalInput,
+  ScreenshotSubmissionInput,
   ServerCode,
 } from '../types';
 import { BLUEPRINT_LIMITS, parseMeritInput } from '../utils/allianceLogic';
@@ -76,16 +77,25 @@ export async function fetchRegistrations(ownerUid?: string): Promise<Registratio
       const data = d.data();
       return {
         id: d.id,
-        inGameName: String(data.inGameName ?? ''),
-        playerId: String(data.playerId ?? ''),
-        server: data.server as ServerCode,
-        country: String(data.country ?? ''),
-        contactMethod: data.contactMethod as ContactMethod,
-        contact: String(data.contact ?? ''),
-        meritSS1: Number(data.meritSS1 ?? 0),
-        meritSS2: Number(data.meritSS2 ?? 0),
-        meritSS3: Number(data.meritSS3 ?? 0),
-        notes: String(data.notes ?? ''),
+        screenshotDataUrl:
+          typeof data.screenshotDataUrl === 'string' ? data.screenshotDataUrl : undefined,
+        screenshotWidth:
+          typeof data.screenshotWidth === 'number' ? data.screenshotWidth : undefined,
+        screenshotHeight:
+          typeof data.screenshotHeight === 'number' ? data.screenshotHeight : undefined,
+        inGameName: typeof data.inGameName === 'string' ? data.inGameName : undefined,
+        playerId: typeof data.playerId === 'string' ? data.playerId : undefined,
+        server: typeof data.server === 'string' ? (data.server as ServerCode) : undefined,
+        country: typeof data.country === 'string' ? data.country : undefined,
+        contactMethod:
+          typeof data.contactMethod === 'string'
+            ? (data.contactMethod as ContactMethod)
+            : undefined,
+        contact: typeof data.contact === 'string' ? data.contact : undefined,
+        meritSS1: typeof data.meritSS1 === 'number' ? data.meritSS1 : undefined,
+        meritSS2: typeof data.meritSS2 === 'number' ? data.meritSS2 : undefined,
+        meritSS3: typeof data.meritSS3 === 'number' ? data.meritSS3 : undefined,
+        notes: typeof data.notes === 'string' ? data.notes : undefined,
         status: data.status as RegistrationEntry['status'],
         ownerId: String(data.ownerId ?? ''),
         createdAt: toIso(data.createdAt),
@@ -98,23 +108,16 @@ export async function fetchRegistrations(ownerUid?: string): Promise<Registratio
 }
 
 export async function submitRegistrationToFirestore(
-  input: RegistrationFormInput,
+  input: ScreenshotSubmissionInput,
   ownerUid: string,
 ): Promise<string> {
   const docId = `reg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const path = `registrations/${docId}`;
   try {
     await setDoc(doc(db, 'registrations', docId), {
-      inGameName: input.inGameName.trim().slice(0, BLUEPRINT_LIMITS.inGameNameMax),
-      playerId: input.playerId.trim().slice(0, BLUEPRINT_LIMITS.playerIdMax),
-      server: input.server as ServerCode,
-      country: input.country.trim().slice(0, BLUEPRINT_LIMITS.countryMax),
-      contactMethod: input.contactMethod as ContactMethod,
-      contact: input.contact.trim().slice(0, BLUEPRINT_LIMITS.contactMax),
-      meritSS1: clampMerit(input.meritSS1),
-      meritSS2: clampMerit(input.meritSS2),
-      meritSS3: clampMerit(input.meritSS3),
-      notes: input.notes.trim().slice(0, BLUEPRINT_LIMITS.notesMax),
+      screenshotDataUrl: input.screenshotDataUrl,
+      screenshotWidth: Math.floor(input.screenshotWidth),
+      screenshotHeight: Math.floor(input.screenshotHeight),
       status: 'pending',
       ownerId: ownerUid,
       createdAt: serverTimestamp(),
@@ -127,22 +130,25 @@ export async function submitRegistrationToFirestore(
 }
 
 /**
- * Atomically publishes a non-PII public record to `/roster/{regId}`
+ * Atomically publishes an officer-verified non-PII record to `/roster/{regId}`
  * and marks `/registrations/{regId}` as `approved`.
  */
-export async function approveRegistrationAtomically(entry: RegistrationEntry): Promise<void> {
+export async function approveRegistrationAtomically(
+  entry: RegistrationEntry,
+  verified: RosterApprovalInput,
+): Promise<void> {
   const batch = writeBatch(db);
   const rosterRef = doc(db, 'roster', entry.id);
   const regRef = doc(db, 'registrations', entry.id);
 
   batch.set(rosterRef, {
-    inGameName: entry.inGameName,
-    playerId: entry.playerId,
-    server: entry.server,
-    country: entry.country,
-    meritSS1: entry.meritSS1,
-    meritSS2: entry.meritSS2,
-    meritSS3: entry.meritSS3,
+    inGameName: verified.inGameName.trim().slice(0, BLUEPRINT_LIMITS.inGameNameMax),
+    playerId: verified.playerId.trim().slice(0, BLUEPRINT_LIMITS.playerIdMax),
+    server: verified.server as ServerCode,
+    country: verified.country.trim().slice(0, BLUEPRINT_LIMITS.countryMax),
+    meritSS1: 0,
+    meritSS2: 0,
+    meritSS3: clampMerit(verified.meritSS3),
     status: 'approved',
     submittedByUid: entry.ownerId,
     createdAt: serverTimestamp(),

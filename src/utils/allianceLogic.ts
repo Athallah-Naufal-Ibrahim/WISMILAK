@@ -1,12 +1,15 @@
 import {
+  ApprovalValidationErrors,
   PhaseStatus,
   PublicRosterEntry,
   RegistrationEntry,
   RegistrationFormInput,
+  RosterApprovalInput,
+  ScreenshotSubmissionInput,
+  SeasonPhase,
   ServerCode,
   ValidationErrors,
 } from '../types';
-import { SeasonPhase } from '../types';
 
 /**
  * Validation constants synced verbatim with firebase-blueprint.json and firestore.rules
@@ -24,6 +27,12 @@ export const BLUEPRINT_LIMITS = {
   notesMax: 500,
   meritMin: 0,
   meritMax: 1_000_000_000,
+  screenshotDataUrlMin: 100,
+  screenshotDataUrlMax: 450_000,
+  screenshotTargetMax: 400_000,
+  screenshotDimMin: 1,
+  screenshotDimMax: 4096,
+  screenshotRawFileMaxBytes: 15 * 1024 * 1024,
 } as const;
 
 export function getPhaseStatus(phase: SeasonPhase, nowMs: number = Date.now()): PhaseStatus {
@@ -218,6 +227,89 @@ export function filterAndSortPublicRoster(
     });
 }
 
+export function estimateDataUrlBytes(dataUrl: string): number {
+  const commaIndex = dataUrl.indexOf(',');
+  if (commaIndex === -1) return 0;
+  const base64Length = dataUrl.length - (commaIndex + 1);
+  const padding = dataUrl.endsWith('==') ? 2 : dataUrl.endsWith('=') ? 1 : 0;
+  return Math.max(0, Math.floor((base64Length * 3) / 4) - padding);
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${Math.round(kb)} KB`;
+  return `${(kb / 1024).toFixed(1)} MB`;
+}
+
+export function validateScreenshotSubmission(
+  input: Partial<ScreenshotSubmissionInput> | null | undefined,
+): { valid: boolean; error?: string } {
+  if (!input || !input.screenshotDataUrl) {
+    return { valid: false, error: 'Please upload a screenshot of your game account.' };
+  }
+  const url = input.screenshotDataUrl;
+  if (!url.startsWith('data:image/jpeg;base64,')) {
+    return { valid: false, error: 'Screenshot must be a valid JPG image.' };
+  }
+  if (url.length < BLUEPRINT_LIMITS.screenshotDataUrlMin) {
+    return { valid: false, error: 'Screenshot file looks empty. Please choose another image.' };
+  }
+  if (url.length > BLUEPRINT_LIMITS.screenshotDataUrlMax) {
+    return { valid: false, error: 'Screenshot is too large. Please crop tighter and re-upload.' };
+  }
+  const w = input.screenshotWidth;
+  const h = input.screenshotHeight;
+  if (
+    typeof w !== 'number' ||
+    typeof h !== 'number' ||
+    !Number.isInteger(w) ||
+    !Number.isInteger(h) ||
+    w < BLUEPRINT_LIMITS.screenshotDimMin ||
+    w > BLUEPRINT_LIMITS.screenshotDimMax ||
+    h < BLUEPRINT_LIMITS.screenshotDimMin ||
+    h > BLUEPRINT_LIMITS.screenshotDimMax
+  ) {
+    return { valid: false, error: 'Invalid screenshot dimensions.' };
+  }
+  return { valid: true };
+}
+
+export function validateRosterApproval(input: RosterApprovalInput): {
+  valid: boolean;
+  errors: ApprovalValidationErrors;
+} {
+  const errors: ApprovalValidationErrors = {};
+  const name = input.inGameName.trim();
+  const playerId = input.playerId.trim();
+  const country = input.country.trim();
+
+  if (name.length < BLUEPRINT_LIMITS.inGameNameMin || name.length > BLUEPRINT_LIMITS.inGameNameMax) {
+    errors.inGameName = `Enter in-game name (${BLUEPRINT_LIMITS.inGameNameMin}–${BLUEPRINT_LIMITS.inGameNameMax} chars).`;
+  }
+  if (
+    playerId.length < BLUEPRINT_LIMITS.playerIdMin ||
+    playerId.length > BLUEPRINT_LIMITS.playerIdMax ||
+    !BLUEPRINT_LIMITS.playerIdPattern.test(playerId)
+  ) {
+    errors.playerId = 'Enter digits only (3–24 digits).';
+  }
+  if (!input.server) {
+    errors.server = 'Select SS3 server.';
+  }
+  if (country.length < BLUEPRINT_LIMITS.countryMin || country.length > BLUEPRINT_LIMITS.countryMax) {
+    errors.country = `Enter country or region (${BLUEPRINT_LIMITS.countryMin}–${BLUEPRINT_LIMITS.countryMax} chars).`;
+  }
+  if (parseMeritInput(input.meritSS3) === null) {
+    errors.meritSS3 = 'Whole numbers only (0 to 1,000,000,000).';
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+  };
+}
+
 export function filterAndSortRegistrations(
   entries: RegistrationEntry[],
   options: RosterFilterOptions,
@@ -225,20 +317,24 @@ export function filterAndSortRegistrations(
   const normalizedQuery = options.query.trim().toLowerCase();
 
   return entries
-    .filter((entry) => (options.server === 'ALL' ? true : entry.server === options.server))
+    .filter((entry) =>
+      options.server === 'ALL' ? true : entry.server ? entry.server === options.server : true,
+    )
     .filter((entry) => {
       if (!normalizedQuery) return true;
       return (
-        entry.inGameName.toLowerCase().includes(normalizedQuery) ||
-        entry.playerId.toLowerCase().includes(normalizedQuery) ||
-        entry.country.toLowerCase().includes(normalizedQuery) ||
-        entry.contact.toLowerCase().includes(normalizedQuery)
+        (entry.inGameName ?? '').toLowerCase().includes(normalizedQuery) ||
+        (entry.playerId ?? '').toLowerCase().includes(normalizedQuery) ||
+        (entry.country ?? '').toLowerCase().includes(normalizedQuery) ||
+        (entry.contact ?? '').toLowerCase().includes(normalizedQuery) ||
+        entry.id.toLowerCase().includes(normalizedQuery)
       );
     })
     .sort((a, b) => {
-      const meritDiff = calculateTotalMerit(b) - calculateTotalMerit(a);
-      if (meritDiff !== 0) return meritDiff;
-      return a.inGameName.localeCompare(b.inGameName);
+      const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
+      const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
+      if (aTime !== bTime) return bTime - aTime;
+      return (b.meritSS3 ?? 0) - (a.meritSS3 ?? 0);
     });
 }
 

@@ -3,13 +3,17 @@ import assert from 'node:assert/strict';
 import {
   buildPublicRosterCsv,
   calculateTotalMerit,
+  estimateDataUrlBytes,
   filterAndSortPublicRoster,
   filterAndSortRegistrations,
+  formatFileSize,
   formatPhaseSubtitle,
   formatUtcStamp,
   getPhaseStatus,
   parseMeritInput,
   validateRegistration,
+  validateRosterApproval,
+  validateScreenshotSubmission,
 } from './allianceLogic';
 import { PublicRosterEntry, RegistrationEntry, SeasonPhase } from '../types';
 
@@ -122,6 +126,72 @@ test('validateRegistration enforces blueprint regex and max lengths', () => {
   assert.deepEqual(valid.errors, {});
 });
 
+test('validateScreenshotSubmission enforces JPEG prefix, size, and dimension bounds', () => {
+  assert.equal(validateScreenshotSubmission(null).valid, false);
+  assert.equal(
+    validateScreenshotSubmission({
+      screenshotDataUrl: 'data:image/png;base64,' + 'A'.repeat(200),
+      screenshotWidth: 800,
+      screenshotHeight: 600,
+    }).valid,
+    false,
+  );
+  assert.equal(
+    validateScreenshotSubmission({
+      screenshotDataUrl: 'data:image/jpeg;base64,' + 'A'.repeat(460_000),
+      screenshotWidth: 800,
+      screenshotHeight: 600,
+    }).valid,
+    false,
+  );
+  assert.equal(
+    validateScreenshotSubmission({
+      screenshotDataUrl: 'data:image/jpeg;base64,' + 'A'.repeat(200),
+      screenshotWidth: 0,
+      screenshotHeight: 600,
+    }).valid,
+    false,
+  );
+  const validUrl = 'data:image/jpeg;base64,' + 'A'.repeat(200);
+  assert.equal(
+    validateScreenshotSubmission({
+      screenshotDataUrl: validUrl,
+      screenshotWidth: 1080,
+      screenshotHeight: 720,
+    }).valid,
+    true,
+  );
+  assert.equal(estimateDataUrlBytes(validUrl), 150);
+  assert.equal(formatFileSize(512), '512 B');
+  assert.equal(formatFileSize(2048), '2 KB');
+});
+
+test('validateRosterApproval validates officer-verified player fields', () => {
+  const invalid = validateRosterApproval({
+    inGameName: 'X',
+    playerId: 'not-digits',
+    server: '',
+    country: '',
+    meritSS3: '-5',
+  });
+  assert.equal(invalid.valid, false);
+  assert.ok(invalid.errors.inGameName);
+  assert.ok(invalid.errors.playerId);
+  assert.ok(invalid.errors.server);
+  assert.ok(invalid.errors.country);
+  assert.ok(invalid.errors.meritSS3);
+
+  const valid = validateRosterApproval({
+    inGameName: 'GarudaS3',
+    playerId: '90051234',
+    server: 'SS3-005',
+    country: 'Indonesia',
+    meritSS3: '2,500,000',
+  });
+  assert.equal(valid.valid, true);
+  assert.deepEqual(valid.errors, {});
+});
+
 test('public roster helpers exclude PII and sort by total merit descending', () => {
   const members: PublicRosterEntry[] = [
     {
@@ -176,7 +246,18 @@ test('public roster helpers exclude PII and sort by total merit descending', () 
       notes: '',
       status: 'pending',
       ownerId: 'uid-3',
+      createdAt: '2026-12-20T00:00:00Z',
+    },
+    {
+      id: 'reg_screenshot_1',
+      screenshotDataUrl: 'data:image/jpeg;base64,' + 'A'.repeat(200),
+      screenshotWidth: 1080,
+      screenshotHeight: 720,
+      status: 'pending',
+      ownerId: 'uid-4',
+      createdAt: '2026-12-27T00:00:00Z',
     },
   ];
   assert.equal(filterAndSortRegistrations(regs, { query: '+628111', server: 'ALL' }).length, 1);
+  assert.equal(filterAndSortRegistrations(regs, { query: '', server: 'ALL' })[0].id, 'reg_screenshot_1');
 });

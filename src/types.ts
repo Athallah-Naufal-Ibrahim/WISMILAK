@@ -63,7 +63,8 @@ export interface NewsArticle {
 
 /**
  * Public approved roster entry stored in `/roster/{memberId}`.
- * Strictly excludes contact PII (Discord/WhatsApp) and officer notes.
+ * Verified by an officer from the applicant's screenshot.
+ * Strictly excludes screenshots, contact PII, and officer notes.
  */
 export interface PublicRosterEntry {
   id: string;
@@ -82,25 +83,45 @@ export interface PublicRosterEntry {
 
 /**
  * Private registration entry stored in `/registrations/{regId}`.
- * Readable only by submitting owner and verified alliance officers.
+ * New submissions store account screenshot only; optional text fields are
+ * retained solely to remain compatible with legacy text-based submissions.
  */
 export interface RegistrationEntry {
   id: string;
-  inGameName: string;
-  playerId: string;
-  server: ServerCode;
-  country: string;
-  contactMethod: ContactMethod;
-  contact: string;
-  meritSS1: number;
-  meritSS2: number;
-  meritSS3: number;
-  notes: string;
+  screenshotDataUrl?: string;
+  screenshotWidth?: number;
+  screenshotHeight?: number;
+  inGameName?: string;
+  playerId?: string;
+  server?: ServerCode;
+  country?: string;
+  contactMethod?: ContactMethod;
+  contact?: string;
+  meritSS1?: number;
+  meritSS2?: number;
+  meritSS3?: number;
+  notes?: string;
   status: RegistrationStatus;
   ownerId: string;
   createdAt?: string;
   updatedAt?: string;
 }
+
+export interface ScreenshotSubmissionInput {
+  screenshotDataUrl: string;
+  screenshotWidth: number;
+  screenshotHeight: number;
+}
+
+export interface RosterApprovalInput {
+  inGameName: string;
+  playerId: string;
+  server: ServerCode | '';
+  country: string;
+  meritSS3: string;
+}
+
+export type ApprovalValidationErrors = Partial<Record<keyof RosterApprovalInput, string>>;
 
 export interface RegistrationFormInput {
   inGameName: string;

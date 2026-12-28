@@ -26,7 +26,8 @@ import {
   PageView,
   PublicRosterEntry,
   RegistrationEntry,
-  RegistrationFormInput,
+  RosterApprovalInput,
+  ScreenshotSubmissionInput,
 } from './types';
 
 function getInitialView(): PageView {
@@ -116,16 +117,19 @@ function AllianceApp() {
     }
   };
 
-  const handleSubmitRegistration = async (input: RegistrationFormInput) => {
+  const handleSubmitRegistration = async (input: ScreenshotSubmissionInput) => {
     if (!user) throw new Error('Sign in required');
     await submitRegistrationToFirestore(input, user.uid);
-    setToast(`${input.inGameName.trim()} submitted to the database.`);
+    setToast('Account screenshot submitted for officer review.');
     await loadData();
   };
 
-  const handleApproveEntry = async (entry: RegistrationEntry) => {
-    await approveRegistrationAtomically(entry);
-    setToast(`${entry.inGameName} approved and added to the Pejuang list.`);
+  const handleApproveEntry = async (
+    entry: RegistrationEntry,
+    verified: RosterApprovalInput,
+  ) => {
+    await approveRegistrationAtomically(entry, verified);
+    setToast(`${verified.inGameName.trim()} approved and added to the Pejuang list.`);
     await loadData();
   };
 

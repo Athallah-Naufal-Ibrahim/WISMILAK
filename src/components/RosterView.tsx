@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Download,
+  Eye,
+  ImageOff,
   Loader2,
   LogIn,
   LogOut,
@@ -13,20 +15,26 @@ import {
 } from 'lucide-react';
 import { ALLIANCE_CONFIG, SERVER_OPTIONS } from '../data/alliance';
 import { useAuth } from '../context/AuthContext';
-import { PublicRosterEntry, RegistrationEntry, ServerCode } from '../types';
+import {
+  PublicRosterEntry,
+  RegistrationEntry,
+  RosterApprovalInput,
+  ServerCode,
+} from '../types';
 import {
   buildPublicRosterCsv,
   filterAndSortPublicRoster,
   filterAndSortRegistrations,
   formatNumber,
 } from '../utils/allianceLogic';
+import { OfficerReviewModal } from './OfficerReviewModal';
 
 interface RosterViewProps {
   roster: PublicRosterEntry[];
   registrations: RegistrationEntry[];
   loading: boolean;
   loadError: string | null;
-  onApproveEntry: (entry: RegistrationEntry) => Promise<void>;
+  onApproveEntry: (entry: RegistrationEntry, verified: RosterApprovalInput) => Promise<void>;
   onRejectEntry: (id: string) => Promise<void>;
   onDeleteRegistration: (id: string) => Promise<void>;
   onDeleteRosterEntry: (id: string) => Promise<void>;
@@ -34,6 +42,18 @@ interface RosterViewProps {
 }
 
 type RosterTab = 'approved' | 'pending' | 'mine';
+
+function formatSubmittedDate(iso?: string): string {
+  if (!iso) return 'Just now';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Recent';
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(d);
+}
 
 export function RosterView({
   roster,
@@ -51,6 +71,17 @@ export function RosterView({
   const [serverFilter, setServerFilter] = useState<ServerCode | 'ALL'>('ALL');
   const [tab, setTab] = useState<RosterTab>('approved');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [reviewEntry, setReviewEntry] = useState<RegistrationEntry | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!lightboxUrl) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxUrl(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxUrl]);
 
   const pendingEntries = useMemo(
     () => registrations.filter((r) => r.status === 'pending'),
@@ -70,18 +101,12 @@ export function RosterView({
   );
 
   const visiblePending = useMemo(
-    () =>
-      [...filterAndSortRegistrations(pendingEntries, { query, server: serverFilter })].sort(
-        (a, b) => b.meritSS3 - a.meritSS3 || a.inGameName.localeCompare(b.inGameName),
-      ),
+    () => filterAndSortRegistrations(pendingEntries, { query, server: serverFilter }),
     [pendingEntries, query, serverFilter],
   );
 
   const visibleMine = useMemo(
-    () =>
-      [...filterAndSortRegistrations(myEntries, { query, server: serverFilter })].sort(
-        (a, b) => b.meritSS3 - a.meritSS3 || a.inGameName.localeCompare(b.inGameName),
-      ),
+    () => filterAndSortRegistrations(myEntries, { query, server: serverFilter }),
     [myEntries, query, serverFilter],
   );
 
@@ -124,7 +149,7 @@ export function RosterView({
               ? 'Loading Pejuang list...'
               : roster.length === 0
                 ? 'No approved Pejuang yet'
-                : `${roster.length} approved Pejuang`}
+                : `${roster.length} verified Pejuang`}
           </p>
         </div>
 
@@ -227,7 +252,11 @@ export function RosterView({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 aria-label="Search Pejuang by name, ID, or country"
-                placeholder="Search name, ID, or country..."
+                placeholder={
+                  activeTab === 'approved'
+                    ? 'Search name, ID, or country...'
+                    : 'Search submission ID or name...'
+                }
                 className="w-full rounded-md border border-[rgba(245,240,230,0.16)] bg-[#13110e] py-2 pl-9 pr-3 text-sm text-[#f5f0e6] placeholder:text-[#7c7366] focus:border-[#e8be5a] focus:outline-none"
               />
             </div>
@@ -245,35 +274,37 @@ export function RosterView({
           </div>
         </div>
 
-        {/* Server Filter Controls */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1 text-xs font-medium text-[#a89f92]">Server:</span>
-          <button
-            type="button"
-            onClick={() => setServerFilter('ALL')}
-            className={`cursor-pointer whitespace-nowrap rounded px-3 py-1 text-xs font-medium transition-colors ${
-              serverFilter === 'ALL'
-                ? 'bg-[rgba(232,190,90,0.18)] text-[#e8be5a]'
-                : 'text-[#a89f92] hover:bg-[rgba(245,240,230,0.06)] hover:text-[#f5f0e6]'
-            }`}
-          >
-            All
-          </button>
-          {SERVER_OPTIONS.map((srv) => (
+        {/* Server Filter Controls (Public Approved List) */}
+        {activeTab === 'approved' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-medium text-[#a89f92]">Server:</span>
             <button
-              key={srv}
               type="button"
-              onClick={() => setServerFilter(srv)}
-              className={`cursor-pointer whitespace-nowrap rounded px-3 py-1 font-mono text-xs font-medium transition-colors ${
-                serverFilter === srv
+              onClick={() => setServerFilter('ALL')}
+              className={`cursor-pointer whitespace-nowrap rounded px-3 py-1 text-xs font-medium transition-colors ${
+                serverFilter === 'ALL'
                   ? 'bg-[rgba(232,190,90,0.18)] text-[#e8be5a]'
                   : 'text-[#a89f92] hover:bg-[rgba(245,240,230,0.06)] hover:text-[#f5f0e6]'
               }`}
             >
-              {srv}
+              All
             </button>
-          ))}
-        </div>
+            {SERVER_OPTIONS.map((srv) => (
+              <button
+                key={srv}
+                type="button"
+                onClick={() => setServerFilter(srv)}
+                className={`cursor-pointer whitespace-nowrap rounded px-3 py-1 font-mono text-xs font-medium transition-colors ${
+                  serverFilter === srv
+                    ? 'bg-[rgba(232,190,90,0.18)] text-[#e8be5a]'
+                    : 'text-[#a89f92] hover:bg-[rgba(245,240,230,0.06)] hover:text-[#f5f0e6]'
+                }`}
+              >
+                {srv}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Loading State */}
@@ -291,7 +322,7 @@ export function RosterView({
             </h3>
             <p className="mt-2 max-w-md text-sm text-[#a89f92]">
               {roster.length === 0
-                ? `No members have been approved for ${ALLIANCE_CONFIG.name} (${ALLIANCE_CONFIG.serverDisplay}) yet. Submit the registration form to join Season 4.`
+                ? `No members have been verified for ${ALLIANCE_CONFIG.name} (${ALLIANCE_CONFIG.serverDisplay}) yet. Upload your account screenshot to apply for Season 4.`
                 : 'Try clearing your search keyword or selecting another SS3 server.'}
             </p>
             {roster.length === 0 && (
@@ -300,7 +331,7 @@ export function RosterView({
                 onClick={onGoToRegister}
                 className="gold-cta-button mt-6 cursor-pointer whitespace-nowrap rounded-md px-6 py-2.5 text-sm font-bold"
               >
-                Register for {ALLIANCE_CONFIG.seasonTitle}
+                Upload Screenshot to Join
               </button>
             )}
           </div>
@@ -374,7 +405,7 @@ export function RosterView({
           </div>
         )
       ) : (
-        /* Private Pending (Officer) or My Submissions (Member) Table */
+        /* Private Screenshot Submissions Grid (Officer Pending / Member Mine) */
         (() => {
           const rows = activeTab === 'pending' ? visiblePending : visibleMine;
           if (rows.length === 0) {
@@ -382,105 +413,132 @@ export function RosterView({
               <div className="mt-10 flex flex-col items-center justify-center rounded-lg border border-[rgba(232,190,90,0.2)] bg-[#13110e] px-6 py-20 text-center">
                 <Users aria-hidden="true" className="h-9 w-9 text-[#e8be5a]/60" />
                 <h3 className="mt-4 text-lg font-bold text-[#f5f0e6]">
-                  {activeTab === 'pending' ? 'No pending registrations' : 'No submissions yet'}
+                  {activeTab === 'pending' ? 'No pending screenshots' : 'No submissions yet'}
                 </h3>
                 <p className="mt-2 max-w-md text-sm text-[#a89f92]">
                   {activeTab === 'pending'
-                    ? 'All submitted registrations have been reviewed.'
-                    : 'Submit the Season 4 registration form to track your review status here.'}
+                    ? 'All uploaded account screenshots have been reviewed.'
+                    : 'Upload your in-game account screenshot to apply for Season 4.'}
                 </p>
+                {activeTab === 'mine' && (
+                  <button
+                    type="button"
+                    onClick={onGoToRegister}
+                    className="gold-cta-button mt-6 cursor-pointer whitespace-nowrap rounded-md px-6 py-2.5 text-sm font-bold"
+                  >
+                    Upload Screenshot
+                  </button>
+                )}
               </div>
             );
           }
 
           return (
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[780px] border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-[rgba(232,190,90,0.28)] text-xs font-semibold tracking-wider text-[#e8be5a] uppercase">
-                    <th scope="col" className="py-4 pr-4">
-                      In-game Name
-                    </th>
-                    <th scope="col" className="px-4 py-4">
-                      Server / ID
-                    </th>
-                    <th scope="col" className="px-4 py-4">
-                      Contact (Private)
-                    </th>
-                    <th scope="col" className="px-4 py-4 text-right">
-                      Merit S3
-                    </th>
-                    <th scope="col" className="px-4 py-4">
-                      Status
-                    </th>
-                    <th scope="col" className="py-4 pl-4 text-right">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((entry) => (
-                    <tr
-                      key={entry.id}
-                      className="border-b border-[rgba(245,240,230,0.08)] transition-colors hover:bg-[rgba(232,190,90,0.04)]"
-                    >
-                      <td className="py-4 pr-4">
-                        <div className="font-semibold text-[#f5f0e6]">{entry.inGameName}</div>
-                        <div className="text-xs text-[#a89f92]">{entry.country}</div>
-                        {entry.notes && (
-                          <div className="mt-0.5 max-w-[220px] truncate text-xs text-[#a89f92]/80">
-                            {entry.notes}
-                          </div>
+            <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {rows.map((entry) => {
+                const isLegacy = !entry.screenshotDataUrl;
+                return (
+                  <article
+                    key={entry.id}
+                    className="flex flex-col overflow-hidden rounded-lg border border-[rgba(245,240,230,0.12)] bg-[#13110e] transition-colors hover:border-[rgba(232,190,90,0.45)]"
+                  >
+                    {/* Screenshot Thumbnail */}
+                    {entry.screenshotDataUrl ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isAdmin && entry.status === 'pending'
+                            ? setReviewEntry(entry)
+                            : setLightboxUrl(entry.screenshotDataUrl ?? null)
+                        }
+                        aria-label={`View screenshot submission ${entry.id}`}
+                        className="group relative aspect-[16/10] w-full cursor-pointer overflow-hidden bg-[#0a0908]"
+                      >
+                        <img
+                          src={entry.screenshotDataUrl}
+                          alt={`Account screenshot ${entry.id}`}
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                        />
+                        <div className="absolute inset-0 flex items-center justify-center bg-[#0a0908]/0 transition-colors group-hover:bg-[#0a0908]/45">
+                          <span className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(245,240,230,0.3)] bg-[#0a0908]/85 px-3 py-1.5 text-xs font-semibold text-[#f5f0e6] opacity-0 transition-opacity group-hover:opacity-100">
+                            <Eye aria-hidden="true" className="h-3.5 w-3.5 text-[#e8be5a]" />
+                            {isAdmin && entry.status === 'pending' ? 'Review' : 'Enlarge'}
+                          </span>
+                        </div>
+                      </button>
+                    ) : (
+                      <div className="flex aspect-[16/10] w-full flex-col items-center justify-center bg-[#0a0908] px-4 text-center">
+                        <ImageOff aria-hidden="true" className="h-6 w-6 text-[#a89f92]/60" />
+                        <p className="mt-2 text-xs font-semibold text-[#f5f0e6]">
+                          {entry.inGameName || 'Legacy submission'}
+                        </p>
+                        {entry.playerId && (
+                          <p className="mt-0.5 font-mono text-[11px] text-[#a89f92]">
+                            {entry.server} · {entry.playerId}
+                          </p>
                         )}
-                      </td>
-                      <td className="px-4 py-4 font-mono text-xs tabular-nums">
-                        <div className="text-[#f5f0e6]">{entry.server}</div>
-                        <div className="text-[#a89f92]">{entry.playerId}</div>
-                      </td>
-                      <td className="px-4 py-4 text-xs">
-                        <span className="text-[#a89f92]">{entry.contactMethod}:</span>{' '}
-                        <span className="text-[#f5f0e6]">{entry.contact}</span>
-                      </td>
-                      <td className="px-4 py-4 text-right font-mono text-sm font-semibold tabular-nums text-[#e8be5a]">
-                        {formatNumber(entry.meritSS3)}
-                      </td>
-                      <td className="px-4 py-4 text-xs font-semibold capitalize">
+                      </div>
+                    )}
+
+                    {/* Meta + Actions */}
+                    <div className="flex flex-1 flex-col justify-between gap-4 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate font-mono text-xs text-[#f5f0e6]">
+                            {entry.inGameName || entry.id}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[#a89f92]">
+                            {formatSubmittedDate(entry.createdAt)}
+                            {isLegacy && entry.meritSS3 !== undefined
+                              ? ` · S3 ${formatNumber(entry.meritSS3)}`
+                              : ''}
+                          </p>
+                        </div>
                         <span
-                          className={
+                          className={`shrink-0 text-xs font-semibold capitalize ${
                             entry.status === 'approved'
                               ? 'text-[#86efac]'
                               : entry.status === 'rejected'
                                 ? 'text-[#f29b8e]'
                                 : 'text-[#e8be5a]'
-                          }
+                          }`}
                         >
                           {entry.status}
                         </span>
-                      </td>
-                      <td className="py-4 pl-4 text-right">
-                        <div className="inline-flex items-center justify-end gap-2">
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 border-t border-[rgba(245,240,230,0.08)] pt-3">
+                        {isAdmin && entry.status === 'pending' ? (
+                          <button
+                            type="button"
+                            disabled={busyId === entry.id}
+                            onClick={() => setReviewEntry(entry)}
+                            className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[rgba(232,190,90,0.6)] bg-[rgba(232,190,90,0.12)] px-3 py-1.5 text-xs font-semibold text-[#e8be5a] transition-colors hover:bg-[rgba(232,190,90,0.2)] disabled:opacity-50"
+                          >
+                            <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                            Review &amp; Approve
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-[#a89f92]">
+                            {entry.status === 'pending'
+                              ? 'Waiting for officer check'
+                              : entry.status === 'approved'
+                                ? 'Verified on Pejuang'
+                                : 'Submission rejected'}
+                          </span>
+                        )}
+
+                        <div className="flex items-center gap-1.5">
                           {isAdmin && entry.status === 'pending' && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={busyId === entry.id}
-                                onClick={() => runAction(entry.id, () => onApproveEntry(entry))}
-                                aria-label={`Approve ${entry.inGameName}`}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded border border-[rgba(134,239,172,0.5)] bg-[rgba(16,185,129,0.14)] px-2.5 py-1.5 text-xs font-semibold text-[#86efac] transition-colors hover:bg-[rgba(16,185,129,0.25)] disabled:opacity-50"
-                              >
-                                <Check aria-hidden="true" className="h-3.5 w-3.5" />
-                                Approve
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyId === entry.id}
-                                onClick={() => runAction(entry.id, () => onRejectEntry(entry.id))}
-                                aria-label={`Reject ${entry.inGameName}`}
-                                className="inline-flex cursor-pointer items-center justify-center rounded border border-[#d4513f]/45 bg-[rgba(212,81,63,0.1)] p-1.5 text-[#f29b8e] transition-colors hover:bg-[rgba(212,81,63,0.22)] disabled:opacity-50"
-                              >
-                                <X aria-hidden="true" className="h-3.5 w-3.5" />
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              disabled={busyId === entry.id}
+                              onClick={() => runAction(entry.id, () => onRejectEntry(entry.id))}
+                              aria-label={`Reject submission ${entry.id}`}
+                              className="inline-flex cursor-pointer items-center justify-center rounded border border-[#d4513f]/45 bg-[rgba(212,81,63,0.1)] p-1.5 text-[#f29b8e] transition-colors hover:bg-[rgba(212,81,63,0.22)] disabled:opacity-50"
+                            >
+                              <X aria-hidden="true" className="h-3.5 w-3.5" />
+                            </button>
                           )}
                           {(isAdmin || entry.status === 'pending') && (
                             <button
@@ -489,21 +547,60 @@ export function RosterView({
                               onClick={() =>
                                 runAction(entry.id, () => onDeleteRegistration(entry.id))
                               }
-                              aria-label={`Delete registration for ${entry.inGameName}`}
+                              aria-label={`Delete submission ${entry.id}`}
                               className="inline-flex cursor-pointer items-center justify-center rounded border border-[#d4513f]/45 bg-[rgba(212,81,63,0.1)] p-1.5 text-[#f29b8e] transition-colors hover:bg-[rgba(212,81,63,0.22)] disabled:opacity-50"
                             >
                               <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                             </button>
                           )}
                         </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           );
         })()
+      )}
+
+      {/* Officer Side-by-Side Verification Modal */}
+      {reviewEntry && (
+        <OfficerReviewModal
+          entry={reviewEntry}
+          busy={busyId === reviewEntry.id}
+          onClose={() => setReviewEntry(null)}
+          onApprove={(entry, verified) =>
+            runAction(entry.id, () => onApproveEntry(entry, verified))
+          }
+          onReject={(id) => runAction(id, () => onRejectEntry(id))}
+        />
+      )}
+
+      {/* Member / Officer Quick Fullscreen Lightbox */}
+      {lightboxUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Account screenshot fullscreen preview"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0a0908]/92 p-4 backdrop-blur-sm"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            aria-label="Close preview"
+            className="absolute right-4 top-4 inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-md border border-[rgba(245,240,230,0.25)] bg-[#13110e] text-[#f5f0e6] hover:border-[#e8be5a] hover:text-[#e8be5a]"
+          >
+            <X aria-hidden="true" className="h-5 w-5" />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Full-size submitted account screenshot"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] max-w-[94vw] rounded-md border border-[rgba(232,190,90,0.3)] object-contain"
+          />
+        </div>
       )}
     </main>
   );

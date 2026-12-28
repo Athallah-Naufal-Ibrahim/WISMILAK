@@ -45,6 +45,17 @@ service cloud.firestore {
       return value is int && value >= 0 && value <= 1000000000;
     }
 
+    function isValidScreenshotDataUrl(url) {
+      return url is string &&
+        url.size() >= 100 &&
+        url.size() <= 450000 &&
+        url[0:23] == 'data:image/jpeg;base64,';
+    }
+
+    function isValidDimension(dim) {
+      return dim is int && dim >= 1 && dim <= 4096;
+    }
+
     function isValidAdmin(data) {
       return data.keys().hasAll(['email', 'role', 'createdAt']) &&
         data.keys().hasOnly(['email', 'role', 'createdAt']) &&
@@ -93,7 +104,35 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    function isValidRegistration(data) {
+    function isValidScreenshotRegistration(data) {
+      return data.keys().hasAll([
+          'screenshotDataUrl',
+          'screenshotWidth',
+          'screenshotHeight',
+          'status',
+          'ownerId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'screenshotDataUrl',
+          'screenshotWidth',
+          'screenshotHeight',
+          'status',
+          'ownerId',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidScreenshotDataUrl(data.screenshotDataUrl) &&
+        isValidDimension(data.screenshotWidth) &&
+        isValidDimension(data.screenshotHeight) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLegacyRegistration(data) {
       return data.keys().hasAll([
           'inGameName',
           'playerId',
@@ -155,7 +194,7 @@ service cloud.firestore {
       allow delete: if isValidId(adminId) && isAdmin();
     }
 
-    // ---- Public Approved Roster (NO PII) ----
+    // ---- Public Approved Roster (NO PII, NO SCREENSHOTS) ----
     match /roster/{memberId} {
       allow get: if isValidId(memberId) && (existing().status == 'approved' || isAdmin());
       allow list: if existing().status == 'approved' || isAdmin();
@@ -187,7 +226,7 @@ service cloud.firestore {
       allow delete: if isValidId(memberId) && isAdmin();
     }
 
-    // ---- Private Registrations (Contains Discord/WhatsApp PII) ----
+    // ---- Private Registrations (Screenshot-Only on Create; Legacy Kept Readable/Reviewable) ----
     match /registrations/{regId} {
       allow get: if isValidId(regId) && (
         isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid)
@@ -195,14 +234,14 @@ service cloud.firestore {
       allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
       allow create: if isVerifiedUser() &&
         isValidId(regId) &&
-        isValidRegistration(incoming()) &&
+        isValidScreenshotRegistration(incoming()) &&
         incoming().ownerId == request.auth.uid &&
         incoming().status == 'pending' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerifiedUser() &&
         isValidId(regId) &&
-        isValidRegistration(incoming()) &&
+        (isValidScreenshotRegistration(incoming()) || isValidLegacyRegistration(incoming())) &&
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
@@ -212,17 +251,11 @@ service cloud.firestore {
           (existing().ownerId == request.auth.uid &&
             existing().status == 'pending' &&
             incoming().status == 'pending' &&
+            isValidScreenshotRegistration(incoming()) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'inGameName',
-              'playerId',
-              'server',
-              'country',
-              'contactMethod',
-              'contact',
-              'meritSS1',
-              'meritSS2',
-              'meritSS3',
-              'notes',
+              'screenshotDataUrl',
+              'screenshotWidth',
+              'screenshotHeight',
               'updatedAt'
             ]))
         );
