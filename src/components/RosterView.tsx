@@ -34,6 +34,7 @@ interface RosterViewProps {
   registrations: RegistrationEntry[];
   loading: boolean;
   loadError: string | null;
+  onRetry?: () => void;
   onApproveEntry: (entry: RegistrationEntry, verified: RosterApprovalInput) => Promise<void>;
   onRejectEntry: (id: string) => Promise<void>;
   onDeleteRegistration: (id: string) => Promise<void>;
@@ -60,6 +61,7 @@ export function RosterView({
   registrations,
   loading,
   loadError,
+  onRetry,
   onApproveEntry,
   onRejectEntry,
   onDeleteRegistration,
@@ -190,9 +192,18 @@ export function RosterView({
       {loadError && (
         <div
           role="alert"
-          className="mt-6 rounded-md border border-[#d4513f]/60 bg-[rgba(70,22,18,0.45)] p-4 text-sm text-[#f7c5be]"
+          className="mt-6 flex flex-col gap-3 rounded-md border border-[#d4513f]/60 bg-[rgba(70,22,18,0.45)] p-4 text-sm text-[#f7c5be] sm:flex-row sm:items-center sm:justify-between"
         >
-          {loadError}
+          <span>{loadError}</span>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="shrink-0 cursor-pointer whitespace-nowrap rounded-md border border-[#f29b8e]/60 px-3.5 py-1.5 text-xs font-semibold text-[#f7c5be] transition-colors hover:bg-[rgba(212,81,63,0.2)]"
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 

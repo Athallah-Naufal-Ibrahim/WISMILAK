@@ -46,30 +46,48 @@ function AllianceApp() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
+  const loadPublicRoster = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
       const publicEntries = await fetchPublicRoster();
       setRoster(publicEntries);
-
-      if (user) {
-        const regEntries = await fetchRegistrations(isAdmin ? undefined : user.uid);
-        setRegistrations(regEntries);
-      } else {
-        setRegistrations([]);
-      }
     } catch {
-      setLoadError('Could not load alliance data from Firestore. Please refresh and try again.');
+      setLoadError(
+        'Could not load Pejuang from database. Check your internet connection or open this link in Chrome/Safari.',
+      );
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  const loadPrivateRegistrations = useCallback(async () => {
+    if (!user) {
+      setRegistrations([]);
+      return;
+    }
+    try {
+      const regEntries = await fetchRegistrations(isAdmin ? undefined : user.uid);
+      setRegistrations(regEntries);
+    } catch {
+      // Keep public Pejuang list usable even if private registration sync fails on mobile
+      setRegistrations([]);
+    }
   }, [user, isAdmin]);
+
+  const loadData = useCallback(async () => {
+    await Promise.all([loadPublicRoster(), loadPrivateRegistrations()]);
+  }, [loadPublicRoster, loadPrivateRegistrations]);
+
+  // Fetch public Pejuang immediately — never block on Auth initialization on iOS/Android
+  useEffect(() => {
+    void loadPublicRoster();
+  }, [loadPublicRoster]);
 
   useEffect(() => {
     if (!authReady) return;
-    void loadData();
-  }, [authReady, loadData]);
+    void loadPrivateRegistrations();
+  }, [authReady, loadPrivateRegistrations]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -171,6 +189,7 @@ function AllianceApp() {
             registrations={registrations}
             loading={loading}
             loadError={loadError}
+            onRetry={() => void loadPublicRoster()}
             onApproveEntry={handleApproveEntry}
             onRejectEntry={handleRejectEntry}
             onDeleteRegistration={handleDeleteRegistration}

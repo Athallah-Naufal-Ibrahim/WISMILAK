@@ -29,8 +29,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
 
+    // Prevent restricted mobile/in-app browsers (Safari ITP, Discord/WhatsApp WebViews)
+    // from stalling the app indefinitely if Auth persistence hangs.
+    const fallbackTimer = window.setTimeout(() => {
+      if (active) setAuthReady(true);
+    }, 4000);
+
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       if (!active) return;
+      window.clearTimeout(fallbackTimer);
       setUser(nextUser);
       setAuthError(null);
 
@@ -60,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       active = false;
+      window.clearTimeout(fallbackTimer);
       unsubscribe();
     };
   }, []);
