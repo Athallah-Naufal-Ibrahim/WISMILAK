@@ -13,16 +13,16 @@ import { RegistrationView } from './components/RegistrationView';
 import { RosterView } from './components/RosterView';
 import { TriumphSection } from './components/TriumphSection';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { isQuotaExceededError } from './firebase';
 import {
+  ApiError,
   approveRegistrationAtomically,
   deleteRegistration,
   deleteRosterEntry,
   fetchPublicRoster,
   fetchRegistrations,
   rejectRegistration,
-  submitRegistrationToFirestore,
-} from './services/firestoreService';
+  submitRegistrationToApi,
+} from './services/apiService';
 import {
   PageView,
   PublicRosterEntry,
@@ -76,17 +76,15 @@ function AllianceApp() {
       writeRosterCache(publicEntries);
       rosterFetchedRef.current = true;
     } catch (error) {
-      if (isQuotaExceededError(error)) {
+      if (error instanceof ApiError && error.code === 'DB_NOT_CONFIGURED') {
         setLoadError(
-          cached && cached.entries.length > 0
-            ? 'Daily database read quota is full. Showing last saved Pejuang list until the daily reset.'
-            : 'Daily database read quota is full. Please try again after the daily reset.',
+          'MySQL database is not connected in this preview. Deploy to wismeluck.asia on Hostinger to connect live data.',
         );
       } else {
         setLoadError(
           cached && cached.entries.length > 0
             ? 'Could not refresh Pejuang list right now. Showing last saved data.'
-            : 'Could not load Pejuang from database. Check your internet connection or open this link in Chrome/Safari.',
+            : 'Could not load Pejuang from database. Check your internet connection or try again.',
         );
       }
     } finally {
@@ -106,7 +104,7 @@ function AllianceApp() {
         return;
       }
       try {
-        const regEntries = await fetchRegistrations(isAdmin ? undefined : user.uid);
+        const regEntries = await fetchRegistrations();
         setRegistrations(regEntries);
         registrationsKeyRef.current = key;
       } catch {
@@ -185,7 +183,7 @@ function AllianceApp() {
 
   const handleSubmitRegistration = async (input: ScreenshotSubmissionInput) => {
     if (!user) throw new Error('Sign in required');
-    await submitRegistrationToFirestore(input, user.uid);
+    await submitRegistrationToApi(input);
     // Invalidate private registration cache so My Submissions / Pending refreshes on visit
     registrationsKeyRef.current = null;
     setToast('Account screenshot submitted for officer review.');
@@ -195,7 +193,7 @@ function AllianceApp() {
     entry: RegistrationEntry,
     verified: RosterApprovalInput,
   ) => {
-    await approveRegistrationAtomically(entry, verified);
+    await approveRegistrationAtomically(entry.id, verified);
     setToast(`${verified.inGameName.trim()} approved and added to the Pejuang list.`);
     await Promise.all([loadPublicRoster(true), loadPrivateRegistrations(true)]);
   };

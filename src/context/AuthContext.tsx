@@ -1,13 +1,12 @@
 import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
 import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
-  db,
   signInWithGoogle,
   signOutUser,
 } from '../firebase';
+import { fetchMe } from '../services/apiService';
 
 interface AuthContextValue {
   user: User | null;
@@ -29,8 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
 
-    // Prevent restricted mobile/in-app browsers (Safari ITP, Discord/WhatsApp WebViews)
-    // from stalling the app indefinitely if Auth persistence hangs.
+    // Prevent restricted mobile/in-app browsers from stalling indefinitely if Auth persistence hangs.
     const fallbackTimer = window.setTimeout(() => {
       if (active) setAuthReady(true);
     }, 4000);
@@ -54,9 +52,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const adminSnap = await getDoc(doc(db, 'admins', nextUser.uid));
+        const me = await fetchMe();
         if (!active) return;
-        setIsAdmin(adminSnap.exists());
+        setIsAdmin(me.isAdmin);
       } catch {
         if (!active) return;
         setIsAdmin(false);

@@ -4,10 +4,11 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "node server.js",
+    "start": "NODE_ENV=production node server.js",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "rm -rf dist",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
@@ -17,7 +18,9 @@
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "firebase": "^13.5.1",
+    "jose": "^6.3.2",
     "lucide-react": "^0.546.0",
+    "mysql2": "^3.27.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0"
